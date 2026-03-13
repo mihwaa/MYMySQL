@@ -1,5 +1,4 @@
 import OpenAI from "openai";
-import { zodResponseFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import type { Difficulty, GeneratedQuestion } from "./types";
 
@@ -43,7 +42,7 @@ function getClient() {
 export async function generateQuestion(topic: string, difficulty: Difficulty): Promise<GeneratedQuestion> {
   const client = getClient();
 
-  const response = await client.responses.parse({
+  const response = await client.responses.create({
     model: "gpt-4.1-mini",
     input: [
       {
@@ -52,7 +51,7 @@ export async function generateQuestion(topic: string, difficulty: Difficulty): P
           {
             type: "input_text",
             text:
-              "You generate SQL practice problems for MySQL 8 learners. Return realistic but compact data. Avoid destructive SQL. Each table must contain 5-12 rows only. The expected query must be a single SELECT statement."
+              "You generate SQL practice problems for MySQL 8 learners. Return realistic but compact data. Avoid destructive SQL. Each table must contain 5-12 rows only. The expected query must be a single SELECT statement. Return valid JSON only, with no markdown fences or extra prose."
           }
         ]
       },
@@ -61,15 +60,26 @@ export async function generateQuestion(topic: string, difficulty: Difficulty): P
         content: [
           {
             type: "input_text",
-            text: `Create one ${difficulty} MySQL SQL problem about ${topic}. Return a JSON object with title, prompt, explanation, expectedQuery, and tables. Each table must include a CREATE TABLE statement and INSERT statements. Keep table names generic because the server will scope them later.`
+            text: `Create one ${difficulty} MySQL SQL problem about ${topic}. Return a JSON object with title, topic, difficulty, prompt, expectedQuery, explanation, and tables. Each table must include a CREATE TABLE statement, INSERT statements, and columns. Keep table names generic because the server will scope them later.`
           }
         ]
       }
-    ],
-    text: {
-      format: zodResponseFormat(generatedQuestionSchema, "generated_question")
-    }
+    ]
   });
 
-  return response.output_parsed;
+  const content = response.output_text;
+
+  if (!content) {
+    throw new Error("The model returned an empty response.");
+  }
+
+  let parsedJson: unknown;
+
+  try {
+    parsedJson = JSON.parse(content);
+  } catch {
+    throw new Error("The model returned invalid JSON.");
+  }
+
+  return generatedQuestionSchema.parse(parsedJson);
 }
